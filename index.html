@@ -48,7 +48,7 @@ video::-webkit-media-controls,video::-webkit-media-controls-panel,video::-webkit
   <div>
     <h1>Saturday Beers Awards 2026</h1>
     <p>Tippen zum Starten</p>
-    <small>Tippen: starten, pausieren, weiter. Links gedrückt halten: zurückspulen. Rechts gedrückt halten: vorspulen. Mitte 2 Sekunden halten: Notfall-Menü.</small>
+    <small>Tippen: starten, pausieren, weiter. Links gedrückt halten: zurückspulen. Rechts gedrückt halten: vorspulen. Mitte 2 Sekunden halten: Notfall-Menü. Fernseher: OK drücken.</small>
   </div>
 </div>
 <div id="menu">
@@ -130,6 +130,7 @@ function go(i, mode){
     }
   }
   try{ localStorage.setItem("sba-step", String(i)); }catch(e){}
+  report();
   renderMenu();
 }
 
@@ -245,6 +246,32 @@ document.getElementById("mup").onclick = ()=>{ musicLevel = Math.min(2.5, musicL
 document.getElementById("mdn").onclick = ()=>{ musicLevel = Math.max(.1, musicLevel/1.4); setMusic(.3); };
 document.getElementById("mmute").onclick = e=>{ muted = !muted; e.target.textContent = muted ? "an" : "aus"; setMusic(.3); };
 renderMenu();
+
+// Fernbedienung per Handy: Befehle kommen ueber ntfy.sh (nur Steuerwoerter, keine Inhalte)
+const TOPIC = "sbshow-ptksloo4nd1e";
+let lastReport = "", spoolGuard;
+function report(){
+  const msg = JSON.stringify({cur, state: state === "spool" ? "play" : state, n: STEPS[cur] ? STEPS[cur].name : ""});
+  if(msg === lastReport) return; lastReport = msg;
+  fetch("https://ntfy.sh/" + TOPIC + "-st", {method: "POST", body: msg}).catch(()=>{});
+}
+function remote(cmd){
+  if(cmd === "start"){ return; }
+  if(cur < 0) return;
+  if(cmd === "tap"){ tapAction(); }
+  else if(cmd === "back" || cmd === "fwd"){ stopSpool(); clearTimeout(spoolGuard); startSpool(cmd === "back" ? -1 : 1); spoolGuard = setTimeout(stopSpool, 15000); }
+  else if(cmd === "stop"){ clearTimeout(spoolGuard); stopSpool(); }
+  else if(cmd.startsWith("go:")){ menu.classList.remove("open"); go(+cmd.slice(3)); }
+  else if(cmd === "mup") document.getElementById("mup").click();
+  else if(cmd === "mdn") document.getElementById("mdn").click();
+  else if(cmd === "mute") document.getElementById("mmute").click();
+  else if(cmd === "ping"){ lastReport = ""; }
+  setTimeout(report, 300);
+}
+try{
+  const es = new EventSource("https://ntfy.sh/" + TOPIC + "/sse");
+  es.onmessage = e=>{ try{ const m = JSON.parse(e.data); if(m.event === "message" || m.message) remote(String(m.message || "")); }catch(err){} };
+}catch(e){}
 }
 </script>
 </body>
