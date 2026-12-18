@@ -22,12 +22,15 @@ body{-webkit-tap-highlight-color:transparent;cursor:none;font:16px/1.4 Georgia,s
 #frame video.on{opacity:1}
 #frame video.cut{transition:none}
 #frame video.hold{transition:opacity .5s ease,transform 40s linear;transform:scale(1.04)}
-#tap{position:fixed;inset:0;z-index:5}
+#tap{position:fixed;inset:0;z-index:5;touch-action:none}
+html,body{touch-action:none}
+video::-webkit-media-controls,video::-webkit-media-controls-panel,video::-webkit-media-controls-start-playback-button,video::-webkit-media-controls-overlay-play-button{display:none!important;-webkit-appearance:none;opacity:0!important}
+#frame video{pointer-events:none}
 #start{position:fixed;inset:0;z-index:6;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%,#f4f0e2,#cfd8c2 70%,#aab89c);color:#173b2a;text-align:center;padding:24px}
 #start h1{font:700 clamp(28px,6vw,64px)/1.05 Georgia,serif;letter-spacing:-.01em}
 #start p{margin-top:14px;font-style:italic;font-size:clamp(15px,2.2vw,22px);color:#3c5546}
 #start small{display:block;margin-top:22px;font:13px/1.5 -apple-system,system-ui,sans-serif;color:#4f6656;max-width:520px;margin-inline:auto}
-#menu{cursor:auto;position:fixed;inset:0;z-index:9;display:none;background:rgba(8,18,12,.82);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);padding:max(14px,env(safe-area-inset-top)) 16px 14px;overflow:auto;font-family:-apple-system,system-ui,sans-serif}
+#menu{touch-action:pan-y;cursor:auto;position:fixed;inset:0;z-index:9;display:none;background:rgba(8,18,12,.82);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);padding:max(14px,env(safe-area-inset-top)) 16px 14px;overflow:auto;font-family:-apple-system,system-ui,sans-serif}
 #menu.open{display:block}
 #menu h2{font:600 15px/1.2 -apple-system,system-ui,sans-serif;color:#cdbb8a;margin:0 0 10px}
 #steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
@@ -76,6 +79,9 @@ function vid(src, loop){
   const v = document.createElement("video");
   v.src = src; v.playsInline = true; v.preload = "auto"; v.loop = !!loop; v.muted = !!loop;
   v.setAttribute("playsinline",""); v.setAttribute("webkit-playsinline","");
+  // kein iPhone-Player: nicht an AirPlay/Fernseher abgeben, kein Bild-in-Bild, keine Bedienelemente
+  v.setAttribute("x-webkit-airplay","deny"); v.disableRemotePlayback = true; v.setAttribute("disableremoteplayback","");
+  v.disablePictureInPicture = true; v.setAttribute("disablepictureinpicture",""); v.controls = false;
   frame.appendChild(v); v.load(); return v;
 }
 function retire(list){ list.forEach(v=>{ v.classList.remove("on"); setTimeout(()=>{ v.pause(); v.remove(); }, 700); }); }
@@ -105,6 +111,7 @@ function go(i, mode){
     } else {
       const intro = vid(s.id+"_in.mp4");
       active = [intro, loop];
+      loop.play().then(()=>{ if(!loop.classList.contains("on")){ loop.pause(); loop.currentTime = 0; } }).catch(()=>{});
       intro.addEventListener("ended", ()=>{ if(active[0]!==intro) return; loop.currentTime = 0; loop.play().catch(()=>{}); reveal(loop, true); intro.classList.remove("on"); }, {once:true});
       intro.play().catch(()=>{}); reveal(intro); retire(old);
     }
@@ -189,22 +196,27 @@ document.getElementById("start").addEventListener("click", begin, {once:true});
 // unsichtbare Steuerung, keinerlei Anzeige auf dem Bild
 const tap = document.getElementById("tap");
 let downAt = 0, zone = 0, tSpool, tMenu, longDone = false, moved = false, sx = 0, sy = 0;
-tap.addEventListener("pointerdown", e=>{
-  if(!e.isPrimary) return;
-  downAt = performance.now(); longDone = false; moved = false; sx = e.clientX; sy = e.clientY;
-  const x = e.clientX / innerWidth; zone = x < .35 ? -1 : x > .65 ? 1 : 0;
+function down(x0, y0){
+  downAt = performance.now(); longDone = false; moved = false; sx = x0; sy = y0;
+  const x = x0 / innerWidth; zone = x < .35 ? -1 : x > .65 ? 1 : 0;
+  clearTimeout(tSpool); clearTimeout(tMenu);
   if(zone) tSpool = setTimeout(()=>{ longDone = true; startSpool(zone); }, 450);
   else tMenu = setTimeout(()=>{ longDone = true; menu.classList.add("open"); renderMenu(); }, 2000);
-  try{ tap.setPointerCapture(e.pointerId); }catch(err){}
-});
-tap.addEventListener("pointermove", e=>{ if(Math.hypot(e.clientX-sx, e.clientY-sy) > 30) moved = true; });
+}
+function move(x, y){ if(Math.hypot(x-sx, y-sy) > 40) moved = true; }
 function release(fire){
   clearTimeout(tSpool); clearTimeout(tMenu);
   if(longDone){ stopSpool(); return; }
   if(fire && !moved && performance.now() - downAt < 600) tapAction();
 }
-tap.addEventListener("pointerup", ()=>release(true));
-tap.addEventListener("pointercancel", ()=>release(false));
+let touching = false;
+tap.addEventListener("touchstart", e=>{ e.preventDefault(); if(e.touches.length > 1) return; touching = true; const t = e.touches[0]; down(t.clientX, t.clientY); }, {passive:false});
+tap.addEventListener("touchmove", e=>{ e.preventDefault(); const t = e.touches[0]; if(t) move(t.clientX, t.clientY); }, {passive:false});
+tap.addEventListener("touchend", e=>{ e.preventDefault(); if(!touching) return; touching = false; release(true); }, {passive:false});
+tap.addEventListener("touchcancel", ()=>{ if(!touching) return; touching = false; release(false); });
+tap.addEventListener("pointerdown", e=>{ if(e.pointerType !== "mouse") return; down(e.clientX, e.clientY); });
+tap.addEventListener("pointermove", e=>{ if(e.pointerType === "mouse") move(e.clientX, e.clientY); });
+tap.addEventListener("pointerup", e=>{ if(e.pointerType === "mouse") release(true); });
 tap.addEventListener("contextmenu", e=>e.preventDefault());
 document.addEventListener("gesturestart", e=>e.preventDefault());
 
