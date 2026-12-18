@@ -41,12 +41,13 @@ small{color:#8fa596;font-size:13px}
 <div id="mus"><button data-c="mdn">Musik leiser</button><button data-c="mup">Musik lauter</button><button data-c="mute">Musik aus/an</button></div>
 <small>Springen zu (zweimal tippen):</small>
 <div id="more"></div>
+<script src="mqtt.min.js"></script>
+<script src="relay.js"></script>
 <script>
 {
-const TOPIC = "sbshow-ptksloo4nd1e";
 const STEPS = ["Begrüßung","1 · Nightlife","2 · Ghost Mode","3 · Corporate","4 · Plot Twist","5 · Rebrand","Commercial Break","Secret Surprise","6 · Tripod","7 · Frequent Flyer","8 · Screenplay","9 · Dad","10 · Wedding","Cheers"];
 const conn = document.getElementById("conn"), dot = document.getElementById("dot");
-const send = c=>fetch("https://ntfy.sh/" + TOPIC, {method: "POST", body: c}).catch(()=>{ conn.textContent = "Senden fehlgeschlagen"; });
+const send = c=>{ if(!Relay.connected()){ conn.textContent = "nicht verbunden!"; } Relay.send("cmd", c); };
 const more = document.getElementById("more");
 let cur = -1, armed = -1, armTimer;
 function draw(){ more.innerHTML = STEPS.map((n,i)=>`<button data-i="${i}" class="${i===cur?"cur":""} ${i===armed?"armed":""}">${i===armed?"nochmal tippen":n}</button>`).join(""); }
@@ -70,13 +71,9 @@ for(const [id, cmd] of [["back","back"],["fwd","fwd"]]){
   b.addEventListener("touchstart", on, {passive:false}); b.addEventListener("touchend", off, {passive:false}); b.addEventListener("touchcancel", off);
   b.addEventListener("mousedown", on); b.addEventListener("mouseup", off); b.addEventListener("mouseleave", off);
 }
-function listen(){
-  const es = new EventSource("https://ntfy.sh/" + TOPIC + "-st/sse");
-  es.onopen = ()=>{ dot.className = "ok"; conn.textContent = "verbunden"; send("ping"); };
-  es.onerror = ()=>{ dot.className = ""; conn.textContent = "verbinde neu ..."; };
-  es.onmessage = e=>{ try{ const m = JSON.parse(e.data); if(!m.message) return; const s = JSON.parse(m.message); cur = s.cur; document.getElementById("now").textContent = "Fernseher: " + s.n + (s.state === "pause" ? " (Pause)" : s.state === "hold" ? " (steht)" : ""); draw(); }catch(err){} };
-}
-listen();
+function conState(){ const n = Relay.connected(); dot.className = n ? "ok" : ""; conn.textContent = n ? "verbunden (" + n + "/2)" : "verbinde ..."; }
+Relay.onState(conState); setInterval(conState, 3000);
+Relay.on("st", s=>{ cur = s.cur; document.getElementById("now").textContent = "Fernseher: " + s.n + (s.state === "pause" ? " (Pause)" : s.state === "hold" ? " (steht)" : ""); draw(); });
 }
 </script>
 </body>
