@@ -91,7 +91,33 @@ function reveal(v, cut){
   if(cut) v.classList.add("cut");
   requestAnimationFrame(()=>{ v.classList.add("on"); if(cut) setTimeout(()=>v.classList.remove("cut"),50); });
 }
+// Hintergrundmusik: Marco-Carola-Set als unsichtbarer YouTube-Player, Glocken nur als Ersatz
+const YT_ID = "0uEUZCuNDog";
+let yt = null, ytOk = false, ytVol = 0, ytTarget = 0, ytTimer;
+function ytSet(v, t){
+  ytTarget = Math.round(v * 100); clearInterval(ytTimer);
+  if(!ytOk) return;
+  const steps = Math.max(1, Math.round((t ?? 1.5) * 10)), d = (ytTarget - ytVol) / steps; let k = 0;
+  ytTimer = setInterval(()=>{ ytVol = ++k >= steps ? ytTarget : ytVol + d; try{ yt.setVolume(Math.max(0, Math.min(100, Math.round(ytVol)))); }catch(e){} if(k >= steps) clearInterval(ytTimer); }, 100);
+}
+function startYT(){
+  const box = document.createElement("div"); box.id = "ytbox";
+  box.style.cssText = "position:fixed;left:0;top:0;width:200px;height:120px;opacity:0;pointer-events:none;z-index:-1";
+  box.innerHTML = '<div id="ytp"></div>'; document.body.appendChild(box);
+  window.onYouTubeIframeAPIReady = ()=>{
+    yt = new YT.Player("ytp", {width: 200, height: 120, videoId: YT_ID,
+      playerVars: {autoplay: 1, controls: 0, loop: 1, playlist: YT_ID, playsinline: 1, start: 1200, rel: 0},
+      events: {
+        onReady: e=>{ ytOk = true; window.__yt = e.target; e.target.setVolume(0); ytVol = 0; e.target.playVideo(); setMusic(2); },
+        onError: ()=>{ ytOk = false; startBells(); },
+        onStateChange: e=>{ if(e.data === 0) e.target.playVideo(); }
+      }});
+  };
+  const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; sc.onerror = ()=>startBells(); document.head.appendChild(sc);
+  setTimeout(()=>{ if(!ytOk) startBells(); }, 12000);
+}
 function setMusic(t){
+  ytSet(muted ? 0 : Math.min(1, baseLevel * musicLevel * 1.1), t);
   if(!gain) return;
   const g = muted ? 0 : baseLevel * musicLevel, now = ctx.currentTime;
   gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(gain.gain.value, now);
@@ -173,10 +199,18 @@ function stopSpool(silent){
 
 function togglePause(){ tapAction(); }
 async function startAudio(){}
+let bells = false;
+function startBells(){ if(bells || ytOk) return; bells = true; startBellsNow(); }
 function startMusic(){
   try{ if(navigator.audioSession) navigator.audioSession.type = "playback"; }catch(e){}
   const AC = window.AudioContext || window.webkitAudioContext;
-  ctx = new AC(); gain = ctx.createGain(); gain.gain.value = 0; gain.connect(ctx.destination);
+  ctx = new AC(); ctx.resume();
+  startYT();
+}
+function startBellsNow(){
+  try{ if(navigator.audioSession) navigator.audioSession.type = "playback"; }catch(e){}
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ctx = ctx || new AC(); gain = ctx.createGain(); gain.gain.value = 0; gain.connect(ctx.destination);
   ctx.resume();
   fetch("musik_loop.wav").then(r=>r.arrayBuffer()).then(buf=>new Promise((ok, no)=>ctx.decodeAudioData(buf, ok, no))).then(data=>{
     const src = ctx.createBufferSource(); src.buffer = data; src.loop = true; src.connect(gain); src.start();
