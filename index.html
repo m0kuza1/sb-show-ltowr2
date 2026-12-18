@@ -106,16 +106,23 @@ function startYT(){
   box.innerHTML = '<div id="ytp"></div>'; document.body.appendChild(box);
   window.onYouTubeIframeAPIReady = ()=>{
     yt = new YT.Player("ytp", {width: 200, height: 120, videoId: YT_ID,
-      playerVars: {autoplay: 1, controls: 0, loop: 1, playlist: YT_ID, playsinline: 1, start: 1200, rel: 0},
+      playerVars: {autoplay: 0, controls: 0, loop: 1, playlist: YT_ID, playsinline: 1, start: 1200, rel: 0},
       events: {
-        onReady: e=>{ ytOk = true; window.__yt = e.target; e.target.setVolume(0); ytVol = 0; e.target.playVideo(); setMusic(2); },
+        onReady: e=>{ ytOk = true; window.__yt = e.target; e.target.setVolume(0); ytVol = 0; if(cur >= 0) kickYT(); },
         onError: ()=>{ ytOk = false; startBells(); },
         onStateChange: e=>{ if(e.data === 0) e.target.playVideo(); }
       }});
   };
   const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; sc.onerror = ()=>startBells(); document.head.appendChild(sc);
-  setTimeout(()=>{ if(!ytOk) startBells(); }, 12000);
 }
+function kickYT(){
+  if(!ytOk) return;
+  try{ yt.unMute(); yt.seekTo(1200, true); yt.playVideo(); }catch(e){}
+  setMusic(2);
+  // laeuft das Set nach 6 s nicht, kommen die Glocken
+  setTimeout(()=>{ let st = -1; try{ st = yt.getPlayerState(); }catch(e){} if(st !== 1 && st !== 3){ ytOk = false; startBells(); } }, 6000);
+}
+startYT();
 function setMusic(t){
   ytSet(muted ? 0 : Math.min(1, baseLevel * musicLevel * 1.1), t);
   if(!gain) return;
@@ -205,7 +212,7 @@ function startMusic(){
   try{ if(navigator.audioSession) navigator.audioSession.type = "playback"; }catch(e){}
   const AC = window.AudioContext || window.webkitAudioContext;
   ctx = new AC(); ctx.resume();
-  startYT();
+  if(ytOk) kickYT(); else setTimeout(()=>{ if(ytOk) kickYT(); else startBells(); }, 4000);
 }
 function startBellsNow(){
   try{ if(navigator.audioSession) navigator.audioSession.type = "playback"; }catch(e){}
